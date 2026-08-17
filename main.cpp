@@ -1,5 +1,6 @@
 #include <iostream>
 #include <deque>
+#include <vector>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
@@ -219,11 +220,15 @@ private:
     bool growing;
     
 public:
-    Snake() : dir(RIGHT), growing(false) {
-        int startX = GRID_SIZE / 2;
-        int startY = GRID_SIZE / 2;
+    Snake(int startX = GRID_SIZE / 2, int startY = GRID_SIZE / 2, Direction startDir = RIGHT)
+        : dir(startDir), growing(false) {
         for (int i = 0; i < INITIAL_SNAKE_LENGTH; i++) {
-            body.push_back(Position(startX - i, startY));
+            switch (startDir) {
+                case RIGHT: body.push_back(Position(startX - i, startY)); break;
+                case LEFT:  body.push_back(Position(startX + i, startY)); break;
+                case DOWN:  body.push_back(Position(startX, startY - i)); break;
+                case UP:    body.push_back(Position(startX, startY + i)); break;
+            }
         }
     }
     
@@ -275,16 +280,29 @@ public:
     }
 };
 
+// Player Class — one snake plus the score it has earned
+struct Player {
+    Snake snake;
+    int score;
+    Player(int startX = GRID_SIZE / 2, int startY = GRID_SIZE / 2, Direction startDir = RIGHT)
+        : snake(startX, startY, startDir), score(0) {}
+};
+
 // GameBoard Class
 class GameBoard {
 private:
-    Snake snake;
+    vector<Player> players;
     Food food;
-    int score;
     int highScore;
     bool gameOver;
     mutable bool firstRender;
-    
+
+    // The one place that decides how many snakes there are and where they start.
+    void spawnPlayers() {
+        players.clear();
+        players.push_back(Player(GRID_SIZE / 2, GRID_SIZE / 2, RIGHT));
+    }
+
     void loadHighScore() {
         ifstream file("highscore.txt");
         if (file.is_open()) {
@@ -294,10 +312,14 @@ private:
             highScore = 0;
         }
     }
-    
+
     void saveHighScore() {
-        if (score > highScore) {
-            highScore = score;
+        int best = 0;
+        for (const auto& p : players) {
+            if (p.score > best) best = p.score;
+        }
+        if (best > highScore) {
+            highScore = best;
             ofstream file("highscore.txt");
             if (file.is_open()) {
                 file << highScore;
@@ -305,59 +327,85 @@ private:
             }
         }
     }
-    
+
+    bool foodOnAnySnake() const {
+        for (const auto& p : players) {
+            if (p.snake.isOnPosition(food.getPosition())) return true;
+        }
+        return false;
+    }
+
     void ensureFoodNotOnSnake() {
-        while (snake.isOnPosition(food.getPosition())) {
+        while (foodOnAnySnake()) {
             food.spawn();
         }
     }
-    
+
+    const char* cellSymbol(int x, int y) const {
+        Position current(x, y);
+        for (const auto& p : players) {
+            if (p.snake.getHead() == current) return "🐍";
+        }
+        for (const auto& p : players) {
+            if (p.snake.isOnPosition(current)) return "🔵";
+        }
+        if (food.getPosition() == current) return "🍎";
+        return "▒▒";
+    }
+
 public:
-    GameBoard() : score(0), gameOver(false), firstRender(true) {
+    GameBoard() : gameOver(false), firstRender(true) {
+        spawnPlayers();
         loadHighScore();
         ensureFoodNotOnSnake();
     }
     
     void handleInput(char input) {
         switch (input) {
-            case 'w': case 'W': snake.setDirection(UP); break;
-            case 's': case 'S': snake.setDirection(DOWN); break;
-            case 'a': case 'A': snake.setDirection(LEFT); break;
-            case 'd': case 'D': snake.setDirection(RIGHT); break;
+            case 'w': case 'W': players[0].snake.setDirection(UP); break;
+            case 's': case 'S': players[0].snake.setDirection(DOWN); break;
+            case 'a': case 'A': players[0].snake.setDirection(LEFT); break;
+            case 'd': case 'D': players[0].snake.setDirection(RIGHT); break;
         }
     }
-    
+
     void update() {
         if (gameOver) return;
-        
-        snake.move();
-        Position head = snake.getHead();
-        
-        if (head.x < 0 || head.x >= GRID_SIZE || 
-            head.y < 0 || head.y >= GRID_SIZE) {
-            gameOver = true;
+
+        for (auto& p : players) {
+            p.snake.move();
+        }
+
+        for (auto& p : players) {
+            Position head = p.snake.getHead();
+            if (head.x < 0 || head.x >= GRID_SIZE ||
+                head.y < 0 || head.y >= GRID_SIZE) {
+                gameOver = true;
+            }
+            if (p.snake.checkSelfCollision()) {
+                gameOver = true;
+            }
+        }
+
+        if (gameOver) {
             saveHighScore();
             return;
         }
-        
-        if (snake.checkSelfCollision()) {
-            gameOver = true;
-            saveHighScore();
-            return;
-        }
-        
-        if (head == food.getPosition()) {
-            snake.grow();
-            score+=10;
-            food.spawn();
-            ensureFoodNotOnSnake();
+
+        for (auto& p : players) {
+            if (p.snake.getHead() == food.getPosition()) {
+                p.snake.grow();
+                p.score += 10;
+                food.spawn();
+                ensureFoodNotOnSnake();
+            }
         }
     }
     
     void render() const {
         // Build complete frame in buffer
         ostringstream buffer;
-        
+
         if (gameOver) {
             // When game over, clear screen completely and show only game over screen
             if (firstRender || true) {  // Always clear on game over
@@ -374,7 +422,7 @@ public:
             buffer << "    ┃  ▓▒░   💥 G A M E   O V E R 💥   ░▒▓   ┃\n";
             buffer << "    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n";
             buffer << "                                            \n";
-            buffer << "          🏆 Final Score: " << score << "                 \n";
+            buffer << "          🏆 Final Score: " << players[0].score << "                 \n";
             buffer << "          ⭐ High Score:  " << highScore << "                 \n";
             buffer << "                                             \n";
             buffer << "    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓\n";
@@ -389,68 +437,35 @@ public:
                 firstRender = false;
             }
             moveCursorToHome();
-            
+
             // Show normal game board
             buffer << "\n    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓\n";
             buffer << "    ┃         ** SNAKE GAME **              ┃\n";
             buffer << "    ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫\n";
-            buffer << "       Score: " << score << "  |  High Score: " << highScore << "          \n";
+            buffer << "       Score: " << players[0].score << "  |  High Score: " << highScore << "          \n";
             buffer << "    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n";
-            
+
             // Game board with controls side by side
             buffer << "    ┏";
             for (int i = 0; i < GRID_SIZE * 2; i++) buffer << "━";
             buffer << "┓    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓\n";
-            
+
             // First row with controls header
             buffer << "    ┃";
-            for (int x = 0; x < GRID_SIZE; x++) {
-                Position current(x, 0);
-                if (snake.getHead() == current) {
-                    buffer << "🐍";
-                } else if (snake.isOnPosition(current)) {
-                    buffer << "🔵";
-                } else if (food.getPosition() == current) {
-                    buffer << "🍎";
-                } else {
-                    buffer << "▒▒";
-                }
-            }
+            for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, 0);
             buffer << "┃    ┃         🎮 CONTROLS           ┃\n";
-            
+
             // Second row
             buffer << "    ┃";
-            for (int x = 0; x < GRID_SIZE; x++) {
-                Position current(x, 1);
-                if (snake.getHead() == current) {
-                    buffer << "🐍";
-                } else if (snake.isOnPosition(current)) {
-                    buffer << "🔵";
-                } else if (food.getPosition() == current) {
-                    buffer << "🍎";
-                } else {
-                    buffer << "▒▒";
-                }
-            }
+            for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, 1);
             buffer << "┃    ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫\n";
-            
+
             // Rows 3-8 (showing keyboard)
             for (int y = 2; y < 8; y++) {
                 buffer << "    ┃";
-                for (int x = 0; x < GRID_SIZE; x++) {
-                    Position current(x, y);
-                    if (snake.getHead() == current) {
-                        buffer << "🐍";
-                    } else if (snake.isOnPosition(current)) {
-                        buffer << "🔵";
-                    } else if (food.getPosition() == current) {
-                        buffer << "🍎";
-                    } else {
-                        buffer << "▒▒";
-                    }
-                }
+                for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, y);
                 buffer << "┃    ┃";
-                
+
                 // Add control text based on row
                 switch(y) {
                     case 2: buffer << "                               ┃\n"; break;
@@ -461,77 +476,33 @@ public:
                     case 7: buffer << " └──┴───┴──┘      └──┴───┴──┘  ┃\n"; break;
                 }
             }
-            
+
             // Row 9
             buffer << "    ┃";
-            for (int x = 0; x < GRID_SIZE; x++) {
-                Position current(x, 8);
-                if (snake.getHead() == current) {
-                    buffer << "🐍";
-                } else if (snake.isOnPosition(current)) {
-                    buffer << "🔵";
-                } else if (food.getPosition() == current) {
-                    buffer << "🍎";
-                } else {
-                    buffer << "▒▒";
-                }
-            }
+            for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, 8);
             buffer << "┃    ┃                               ┃\n";
-            
+
             // Row 10
             buffer << "    ┃";
-            for (int x = 0; x < GRID_SIZE; x++) {
-                Position current(x, 9);
-                if (snake.getHead() == current) {
-                    buffer << "🐍";
-                } else if (snake.isOnPosition(current)) {
-                    buffer << "🔵";
-                } else if (food.getPosition() == current) {
-                    buffer << "🍎";
-                } else {
-                    buffer << "▒▒";
-                }
-            }
+            for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, 9);
             buffer << "┃    ┃                               ┃\n";
-            
+
             // Remaining rows (11-19)
             for (int y = 10; y < GRID_SIZE - 1; y++) {
                 buffer << "    ┃";
-                for (int x = 0; x < GRID_SIZE; x++) {
-                    Position current(x, y);
-                    if (snake.getHead() == current) {
-                        buffer << "🐍";
-                    } else if (snake.isOnPosition(current)) {
-                        buffer << "🔵";
-                    } else if (food.getPosition() == current) {
-                        buffer << "🍎";
-                    } else {
-                        buffer << "▒▒";
-                    }
-                }
+                for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, y);
                 buffer << "┃    ┃";
-                
+
                 if (y == 10) buffer << " ❌ Q - Quit                   ┃\n";
                 else if (y == 11) buffer << " 🔄 R - Restart                ┃\n";
                 else buffer << "                               ┃\n";
             }
-            
+
             // Last row
             buffer << "    ┃";
-            for (int x = 0; x < GRID_SIZE; x++) {
-                Position current(x, GRID_SIZE - 1);
-                if (snake.getHead() == current) {
-                    buffer << "🐍";
-                } else if (snake.isOnPosition(current)) {
-                    buffer << "🔵";
-                } else if (food.getPosition() == current) {
-                    buffer << "🍎";
-                } else {
-                    buffer << "▒▒";
-                }
-            }
+            for (int x = 0; x < GRID_SIZE; x++) buffer << cellSymbol(x, GRID_SIZE - 1);
             buffer << "┃    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n";
-            
+
             buffer << "    ┗";
             for (int i = 0; i < GRID_SIZE * 2; i++) buffer << "━";
             buffer << "┛\n";
@@ -545,9 +516,8 @@ public:
     bool isGameOver() const { return gameOver; }
     
     void reset() {
-        snake = Snake();
+        spawnPlayers();
         food = Food();
-        score = 0;
         gameOver = false;
         firstRender = true;
         ensureFoodNotOnSnake();
