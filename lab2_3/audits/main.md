@@ -18,4 +18,4 @@
 
 ## Summary
 
-The original is a single 598-line file with one dominant problem: **`render()` is a Long Method built on copy-pasted duplication (M1 + M2)**, and `GameBoard` is a **Large Class** that also does persistence (M3). Everything else (M4–M8) is lower-severity and mostly a consequence of those two. Nothing here is a correctness bug — these are maintainability smells.
+The original is a single 598-line file with one dominant problem: `render()` at `main.cpp:357` is a bloated method built on the copy-pasted cell block at `main.cpp:407` (M1 + M2), and `GameBoard` at `main.cpp:279` mixes rules, rendering, and persistence (M3). Everything else (M4–M8) is lower-severity and mostly a consequence of those two. Nothing here is a correctness bug — these are maintainability smells.
