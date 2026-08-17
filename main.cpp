@@ -89,10 +89,10 @@ struct Position {
         if (c == 0 || c == -32) {  // 224 as signed char is -32
             c = _getch();
             switch (c) {
-                case 72: return 'w';  // Up arrow
-                case 80: return 's';  // Down arrow
-                case 77: return 'd';  // Right arrow
-                case 75: return 'a';  // Left arrow
+                case 72: return 'I';  // Up arrow
+                case 80: return 'K';  // Down arrow
+                case 77: return 'L';  // Right arrow
+                case 75: return 'J';  // Left arrow
             }
         }
         
@@ -171,10 +171,10 @@ struct Position {
             
             if (seq[0] == '[') {
                 switch (seq[1]) {
-                    case 'A': return 'w';  // Up arrow
-                    case 'B': return 's';  // Down arrow
-                    case 'C': return 'd';  // Right arrow
-                    case 'D': return 'a';  // Left arrow
+                    case 'A': return 'I';  // Up arrow
+                    case 'B': return 'K';  // Down arrow
+                    case 'C': return 'L';  // Right arrow
+                    case 'D': return 'J';  // Left arrow
                 }
             }
         }
@@ -292,6 +292,7 @@ struct Player {
 class GameBoard {
 private:
     vector<Player> players;
+    vector<bool> deadPlayers;
     Food food;
     int highScore;
     bool gameOver;
@@ -300,7 +301,9 @@ private:
     // The one place that decides how many snakes there are and where they start.
     void spawnPlayers() {
         players.clear();
-        players.push_back(Player(GRID_SIZE / 2, GRID_SIZE / 2, RIGHT));
+        players.push_back(Player(GRID_SIZE / 2 - 4, GRID_SIZE / 2, RIGHT));  // Player 1 (arrows)
+        players.push_back(Player(GRID_SIZE / 2 + 4, GRID_SIZE / 2, LEFT));   // Player 2 (WASD)
+        deadPlayers.assign(players.size(), false);
     }
 
     void loadHighScore() {
@@ -362,10 +365,14 @@ public:
     
     void handleInput(char input) {
         switch (input) {
-            case 'w': case 'W': players[0].snake.setDirection(UP); break;
-            case 's': case 'S': players[0].snake.setDirection(DOWN); break;
-            case 'a': case 'A': players[0].snake.setDirection(LEFT); break;
-            case 'd': case 'D': players[0].snake.setDirection(RIGHT); break;
+            case 'I': players[0].snake.setDirection(UP); break;
+            case 'K': players[0].snake.setDirection(DOWN); break;
+            case 'J': players[0].snake.setDirection(LEFT); break;
+            case 'L': players[0].snake.setDirection(RIGHT); break;
+            case 'w': case 'W': players[1].snake.setDirection(UP); break;
+            case 's': case 'S': players[1].snake.setDirection(DOWN); break;
+            case 'a': case 'A': players[1].snake.setDirection(LEFT); break;
+            case 'd': case 'D': players[1].snake.setDirection(RIGHT); break;
         }
     }
 
@@ -376,17 +383,26 @@ public:
             p.snake.move();
         }
 
-        for (auto& p : players) {
-            Position head = p.snake.getHead();
+        deadPlayers.assign(players.size(), false);
+        for (size_t i = 0; i < players.size(); i++) {
+            Position head = players[i].snake.getHead();
             if (head.x < 0 || head.x >= GRID_SIZE ||
                 head.y < 0 || head.y >= GRID_SIZE) {
-                gameOver = true;
+                deadPlayers[i] = true;
             }
-            if (p.snake.checkSelfCollision()) {
-                gameOver = true;
+            if (players[i].snake.checkSelfCollision()) {
+                deadPlayers[i] = true;
+            }
+            for (size_t j = 0; j < players.size(); j++) {
+                if (i != j && players[j].snake.isOnPosition(head)) {
+                    deadPlayers[i] = true;
+                }
             }
         }
 
+        for (bool dead : deadPlayers) {
+            if (dead) gameOver = true;
+        }
         if (gameOver) {
             saveHighScore();
             return;
@@ -398,6 +414,7 @@ public:
                 p.score += 10;
                 food.spawn();
                 ensureFoodNotOnSnake();
+                break;
             }
         }
     }
@@ -422,8 +439,20 @@ public:
             buffer << "    ┃  ▓▒░   💥 G A M E   O V E R 💥   ░▒▓   ┃\n";
             buffer << "    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n";
             buffer << "                                            \n";
-            buffer << "          🏆 Final Score: " << players[0].score << "                 \n";
+            buffer << "          🏆 P1 Score: " << players[0].score << "   P2 Score: " << players[1].score << "        \n";
             buffer << "          ⭐ High Score:  " << highScore << "                 \n";
+            buffer << "                                             \n";
+            {
+                int alive = 0, survivor = -1;
+                for (size_t i = 0; i < players.size(); i++) {
+                    if (i < deadPlayers.size() && !deadPlayers[i]) { alive++; survivor = (int)i; }
+                }
+                if (alive == 0) {
+                    buffer << "          🤝 Both snakes crashed - draw!         \n";
+                } else {
+                    buffer << "          🏁 Player " << (survivor + 1) << " wins!                 \n";
+                }
+            }
             buffer << "                                             \n";
             buffer << "    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓\n";
             buffer << "    ┃                                        ┃\n";
@@ -442,7 +471,7 @@ public:
             buffer << "\n    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓\n";
             buffer << "    ┃         ** SNAKE GAME **              ┃\n";
             buffer << "    ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫\n";
-            buffer << "       Score: " << players[0].score << "  |  High Score: " << highScore << "          \n";
+            buffer << "       P1: " << players[0].score << "  |  P2: " << players[1].score << "  |  High: " << highScore << "     \n";
             buffer << "    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛\n\n";
 
             // Game board with controls side by side
@@ -550,7 +579,7 @@ int main() {
                 sleepMs(10);
             }
         } else {
-            if (kbhit()) {
+            while (kbhit()) {
                 input = getArrowKey();
                 if (input == 'q' || input == 'Q') {
                     cleanupConsole();
@@ -559,7 +588,7 @@ int main() {
                 }
                 game.handleInput(input);
             }
-            
+
             game.update();
             sleepMs(250);
         }
